@@ -1,0 +1,10 @@
+--- a/cognee/infrastructure/llm/structured_output_framework/litellm_instructor/llm/get_llm_client.py	2026-03-31 11:26:50.358157338 +0200
++++ b/cognee/infrastructure/llm/structured_output_framework/litellm_instructor/llm/get_llm_client.py	2026-03-31 13:21:32.610134437 +0200
+@@ -138,6 +138,7 @@
+             llm_config.llm_model,
+             max_completion_tokens,
+             "Custom",
++            endpoint=llm_config.llm_endpoint,
+             instructor_mode=llm_config.llm_instructor_mode.lower(),
+             fallback_api_key=llm_config.fallback_api_key,
+             fallback_endpoint=llm_config.fallback_endpoint,

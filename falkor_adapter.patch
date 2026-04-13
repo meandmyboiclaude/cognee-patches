@@ -1,0 +1,77 @@
+--- a/cognee_community_hybrid_adapter_falkor/falkor_adapter.py	2026-03-31 11:26:50.288158955 +0200
++++ b/cognee_community_hybrid_adapter_falkor/falkor_adapter.py	2026-03-31 13:47:37.963310356 +0200
+@@ -405,6 +405,48 @@
+             query, params = await self.create_data_point_query(data_point, vectorized_data)
+             await self.query(query, params)
+ 
++            # Ensure vector indexes exist for any vector properties we just wrote
++            node_label = type(data_point).__name__
++            for property_name in DataPoint.get_embeddable_property_names(data_point):
++                vector_prop = f"{property_name}_vector"
++                self.ensure_vector_index(node_label, vector_prop)
++
++    def ensure_vector_index(self, label: str, property_name: str) -> None:
++        """
++        Check if a vector index exists for the given label/property and create it if missing.
++
++        This is a synchronous, idempotent helper meant to be called after nodes with vector
++        properties have been written.  It caches which indexes it has already verified so the
++        check is only performed once per (label, property) pair per adapter lifetime.
++
++        Parameters:
++        -----------
++            - label (str): The node label (e.g. 'Entity').
++            - property_name (str): The vector property name (e.g. 'name_vector').
++        """
++        if not hasattr(self, "_verified_indexes"):
++            self._verified_indexes: set[tuple[str, str]] = set()
++
++        cache_key = (label, property_name)
++        if cache_key in self._verified_indexes:
++            return
++
++        graph = self.driver.select_graph(self.graph_name)
++        if not self.has_vector_index(graph, label, property_name):
++            try:
++                graph.create_node_vector_index(
++                    label,
++                    property_name,
++                    dim=self.embedding_engine.get_vector_size(),
++                    similarity_function="cosine",
++                )
++            except Exception as e:
++                # Index may already exist due to race condition — ignore
++                if "already indexed" not in str(e).lower():
++                    raise
++
++        self._verified_indexes.add(cache_key)
++
+     async def create_vector_index(self, index_name: str, index_property_name: str) -> None:
+         """
+         Create a vector index in the specified graph for a given property if it does not already
+@@ -443,7 +485,10 @@
+ 
+             - bool: Returns true if the vector index exists, otherwise false.
+         """
+-        indices = graph.list_indices()
++        try:
++            indices = graph.list_indices()
++        except Exception:
++            return False
+ 
+         return any(
+             [
+@@ -504,6 +549,13 @@
+ 
+         await self.query(query, params)
+ 
++        # Ensure vector indexes exist for any vector properties we just wrote
++        node_type = properties.get("type", "Entity")
++        for field in properties.get("metadata", {}).get("index_fields", []):
++            vector_prop = f"{field}_vector"
++            if vector_prop in properties:
++                self.ensure_vector_index(node_type, vector_prop)
++
+     # Helper methods for DataPoint compatibility
+     async def add_data_point_node(self, node: DataPoint) -> None:
+         """
